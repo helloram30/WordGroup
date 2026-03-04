@@ -1,34 +1,51 @@
 # WordGroup
 
-Connections-style word game with a Spring Boot backend and React + TypeScript frontend.
+WordGroup is a Connections-style word puzzle game inspired by NYT Games.
+Each puzzle has 16 words and the player must find 4 correct groups of 4 words.
 
-## Features
+## Tech Stack
 
-- Multiple puzzle templates (16 words each, 4 groups of 4)
-- NYT-style interaction model
-- Max 4 mistakes
-- Submit button validation
-- One-away hint (3 out of 4 words from a real group)
-- Hidden categories until a group is solved
-- Difficulty labels revealed after solve (`Very Easy`, `Easy`, `Medium`, `Tricky`)
+- Backend: Java 17, Spring Boot, Maven
+- Frontend: React, TypeScript, Vite
+
+## Gameplay Rules
+
+- Each puzzle contains 4 hidden categories:
+- `VERY_EASY`
+- `EASY`
+- `MEDIUM`
+- `TRICKY`
+- A player selects 4 words and clicks `Submit`.
+- Correct set: that group is solved and its category is revealed.
+- Wrong set: mistake count increases.
+- Maximum allowed mistakes: `4` (game over at 4).
+- If a wrong guess has exactly 3 words from a real unsolved group, a `One away!` hint is shown.
+- Categories stay hidden until solved.
 
 ## Project Structure
 
-- `backend/`: Java 17 + Spring Boot REST API
-- `frontend/`: React + TypeScript (Vite)
+- `backend/` Spring Boot API serving puzzle data
+- `frontend/` React client implementing the game UI and game rules
 
-## Run Backend
+## Prerequisites
+
+- Java `17+`
+- Maven `3.9+`
+- Node.js `18+`
+- npm `9+`
+
+## Run Locally
+
+1. Start backend
 
 ```bash
 cd backend
 mvn spring-boot:run
 ```
 
-Backend endpoint:
+Backend runs at `http://localhost:8080`.
 
-- `GET http://localhost:8080/api/puzzles/next`
-
-## Run Frontend
+2. Start frontend (new terminal)
 
 ```bash
 cd frontend
@@ -36,18 +53,59 @@ npm install
 npm run dev
 ```
 
-Frontend URL:
+Frontend runs at `http://localhost:5173`.
 
-- `http://localhost:5173`
+## API
 
-## Build
+### `GET /api/puzzles/next`
+
+Returns one random puzzle (avoids immediate repeat when possible).
+
+Sample response shape:
+
+```json
+{
+  "puzzleId": "puzzle-1",
+  "groups": [
+    {
+      "difficulty": "VERY_EASY",
+      "category": "Colors",
+      "words": ["RED", "BLUE", "GREEN", "YELLOW"]
+    }
+  ],
+  "words": ["GREEN", "COW", "INDEX", "SUNSET", "..."]
+}
+```
+
+## Build and Test
+
+Backend:
 
 ```bash
 cd backend
 mvn test
+```
 
-cd ../frontend
+Frontend:
+
+```bash
+cd frontend
 npm run build
 ```
 
-Note: In this sandbox session, external dependency downloads were blocked, so package install/build was not executable here.
+## How to Add More Puzzles
+
+Add new `PuzzleTemplate` entries in:
+
+- `backend/src/main/java/com/wordgroup/game/service/PuzzleCatalog.java`
+
+Requirements for each puzzle:
+
+- Exactly 4 groups
+- Exactly 4 words per group
+- Prefer distinct words across all 16 words to avoid ambiguity in gameplay
+
+## Notes
+
+- CORS is configured for frontend dev origin `http://localhost:5173`.
+- Puzzle data is currently in-memory (no database yet).

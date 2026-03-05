@@ -160,6 +160,31 @@ cd frontend
 npm run build
 ```
 
+## Deployment (Netlify + Render)
+
+Use Netlify for frontend and Render for backend.
+
+1. Deploy backend to Render:
+```bash
+# from repo root
+# render.yaml already configures backend service
+```
+- Set backend env vars in Render:
+  - `APP_OAUTH_FRONTEND_BASE_URL=https://YOUR_NETLIFY_SITE.netlify.app`
+  - `APP_CORS_ALLOWED_ORIGINS=https://YOUR_NETLIFY_SITE.netlify.app,http://localhost:5173`
+  - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (optional, for Google login)
+
+2. Deploy frontend to Netlify:
+- Netlify picks `netlify.toml` automatically.
+- Set Netlify build env vars:
+  - `VITE_BACKEND_BASE_URL=https://YOUR_RENDER_BACKEND.onrender.com`
+  - `VITE_API_BASE_URL=https://YOUR_RENDER_BACKEND.onrender.com/api`
+  - `VITE_GOOGLE_LOGIN_URL=https://YOUR_RENDER_BACKEND.onrender.com/oauth2/authorization/google`
+
+3. Google OAuth console setup (if enabled):
+- Authorized redirect URI:
+  - `https://YOUR_RENDER_BACKEND.onrender.com/login/oauth2/code/google`
+
 ## How to Add More Puzzles
 
 Add new `PuzzleTemplate` entries in:

@@ -5,9 +5,9 @@ import { AuthResponse, GoogleLoginStatus, PuzzleResponse, SessionState, WordGrou
 import './styles/app.css';
 
 const MAX_MISTAKES = 4;
-const BACKEND_BASE_URL = 'http://localhost:8080';
-const API_BASE_URL = `${BACKEND_BASE_URL}/api`;
-const GOOGLE_LOGIN_URL = `${BACKEND_BASE_URL}/oauth2/authorization/google`;
+const BACKEND_BASE_URL = import.meta.env.VITE_BACKEND_BASE_URL ?? 'http://localhost:8080';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? `${BACKEND_BASE_URL}/api`;
+const GOOGLE_LOGIN_URL = import.meta.env.VITE_GOOGLE_LOGIN_URL ?? `${BACKEND_BASE_URL}/oauth2/authorization/google`;
 const SESSION_STORAGE_KEY = 'wordgroup-session';
 
 function shuffleWords(words: string[]): string[] {

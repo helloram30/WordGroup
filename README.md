@@ -5,8 +5,9 @@ Each puzzle has 16 words and the player must find 4 correct groups of 4 words.
 
 ## Tech Stack
 
-- Backend: Java 17, Spring Boot, Maven
 - Frontend: React, TypeScript, Vite
+- Auth: Firebase Authentication (username/password via Firebase email auth, Google, anonymous guest)
+- Progress storage: Firebase Realtime Database
 
 ## Gameplay Rules
 
@@ -24,28 +25,36 @@ Each puzzle has 16 words and the player must find 4 correct groups of 4 words.
 
 ## Project Structure
 
-- `backend/` Spring Boot API serving puzzle data
-- `frontend/` React client implementing the game UI and game rules
+- `frontend/` React client implementing auth, puzzle logic, and progress persistence
+- `backend/` legacy Spring service (not required for Netlify + Firebase deployment)
 
 ## Prerequisites
 
-- Java `17+`
-- Maven `3.9+`
 - Node.js `18+`
 - npm `9+`
+- Firebase project (free Spark plan)
 
-## Run Locally
+## Firebase Setup (Free)
 
-1. Start backend
+1. Create project in Firebase console.
+2. Enable Authentication providers:
+- Email/Password
+- Anonymous
+- Google (optional)
+3. Create Realtime Database in test mode (or add stricter rules after setup).
+4. Create a Web App in Firebase and collect config values.
+
+## Frontend Environment Variables
+
+Create `frontend/.env` using `frontend/.env.example`:
 
 ```bash
-cd backend
-mvn spring-boot:run
+VITE_FIREBASE_API_KEY=your-firebase-api-key
+VITE_FIREBASE_DATABASE_URL=https://your-project-id-default-rtdb.firebaseio.com
+VITE_GOOGLE_CLIENT_ID=your-google-oauth-client-id.apps.googleusercontent.com
 ```
 
-Backend runs at `http://localhost:8080`.
-
-2. Start frontend (new terminal)
+## Run Locally
 
 ```bash
 cd frontend
@@ -55,150 +64,34 @@ npm run dev
 
 Frontend runs at `http://localhost:5173`.
 
-3. Optional: enable Google login
-
-Set environment variables before starting backend:
-
-```bash
-export GOOGLE_CLIENT_ID=your-google-client-id
-export GOOGLE_CLIENT_SECRET=your-google-client-secret
-```
-
-## API
-
-### Authentication
-
-#### `POST /api/auth/register`
-
-Create a new account and start a session.
-
-Request body:
-
-```json
-{
-  "username": "player1",
-  "password": "secret123"
-}
-```
-
-#### `POST /api/auth/login`
-
-Login with username/password and start a session.
-
-#### `POST /api/auth/guest`
-
-Start a guest session (no account required). Guest progress is persisted to disk.
-
-Optional request body to resume an existing guest identity:
-
-```json
-{
-  "guestId": "guest-uuid"
-}
-```
-
-#### `GET /api/auth/google/enabled`
-
-Returns whether Google OAuth credentials are configured on the backend.
-
-All auth endpoints return:
-
-```json
-{
-  "token": "session-token",
-  "username": "player1",
-  "guest": false,
-  "guestId": null
-}
-```
-
-Use the token in header `X-Auth-Token` for puzzle endpoints.
-
-### Puzzles
-
-### `GET /api/puzzles/next`
-
-Returns one random unsolved puzzle for the current user/session.
-
-Sample response shape:
-
-```json
-{
-  "puzzleId": "puzzle-1",
-  "groups": [
-    {
-      "difficulty": "VERY_EASY",
-      "category": "Colors",
-      "words": ["RED", "BLUE", "GREEN", "YELLOW"]
-    }
-  ],
-  "words": ["GREEN", "COW", "INDEX", "SUNSET", "..."]
-}
-```
-
-### `POST /api/puzzles/{puzzleId}/complete`
-
-Marks a puzzle as solved for the current user/session so it will not be served again.
-
-### `POST /api/puzzles/progress/reset`
-
-Clears solved history for the current user/session.
-
-## Build and Test
-
-Backend:
-
-```bash
-cd backend
-mvn test
-```
-
-Frontend:
+## Build
 
 ```bash
 cd frontend
 npm run build
 ```
 
-## Deployment (Netlify + Render)
+## Netlify Deployment (Free)
 
-Use Netlify for frontend and Render for backend.
+`netlify.toml` is included.
 
-1. Deploy backend to Render:
-```bash
-# from repo root
-# render.yaml already configures backend service
-```
-- Set backend env vars in Render:
-  - `APP_OAUTH_FRONTEND_BASE_URL=https://YOUR_NETLIFY_SITE.netlify.app`
-  - `APP_CORS_ALLOWED_ORIGINS=https://YOUR_NETLIFY_SITE.netlify.app,http://localhost:5173`
-  - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (optional, for Google login)
+1. Push repo to GitHub.
+2. In Netlify: Add new site -> Import from Git.
+3. Select this repo.
+4. Set environment variables in Netlify site settings:
+- `VITE_FIREBASE_API_KEY`
+- `VITE_FIREBASE_DATABASE_URL`
+- `VITE_GOOGLE_CLIENT_ID` (optional)
+5. Deploy.
 
-2. Deploy frontend to Netlify:
-- Netlify picks `netlify.toml` automatically.
-- Set Netlify build env vars:
-  - `VITE_BACKEND_BASE_URL=https://YOUR_RENDER_BACKEND.onrender.com`
-  - `VITE_API_BASE_URL=https://YOUR_RENDER_BACKEND.onrender.com/api`
-  - `VITE_GOOGLE_LOGIN_URL=https://YOUR_RENDER_BACKEND.onrender.com/oauth2/authorization/google`
+### Google Login Redirect Setup
 
-3. Google OAuth console setup (if enabled):
-- Authorized redirect URI:
-  - `https://YOUR_RENDER_BACKEND.onrender.com/login/oauth2/code/google`
-
-## How to Add More Puzzles
-
-Add new `PuzzleTemplate` entries in:
-
-- `backend/src/main/java/com/wordgroup/game/service/PuzzleCatalog.java`
-
-Requirements for each puzzle:
-
-- Exactly 4 groups
-- Exactly 4 words per group
-- Prefer distinct words across all 16 words to avoid ambiguity in gameplay
+In Google Cloud OAuth client settings, add authorized redirect URIs:
+- `http://localhost:5173`
+- `https://YOUR_NETLIFY_SITE.netlify.app`
 
 ## Notes
 
-- CORS is configured for frontend dev origin `http://localhost:5173`.
-- Puzzle catalog is in-memory, but auth/progress data is saved to `backend/data/player-data.json`.
-- Google login can be enabled by setting `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+- Usernames are case-insensitive.
+- Guest progress persists across restarts because anonymous users get persistent Firebase user IDs.
+- Solved puzzle history is stored per Firebase user, preventing repeat puzzles until progress reset.

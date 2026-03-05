@@ -11,3 +11,15 @@ export interface PuzzleResponse {
   groups: WordGroup[];
   words: string[];
 }
+
+export interface AuthResponse {
+  token: string;
+  username: string;
+  guest: boolean;
+}
+
+export interface SessionState {
+  token: string;
+  username: string;
+  guest: boolean;
+}

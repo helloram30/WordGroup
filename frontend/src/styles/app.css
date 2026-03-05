@@ -162,6 +162,26 @@ h1 {
   color: var(--error);
 }
 
+.auth-shell {
+  max-width: 620px;
+}
+
+.auth-form {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.auth-form label {
+  font-weight: 700;
+}
+
+.auth-form input {
+  border: 1px solid var(--tile-border);
+  border-radius: 8px;
+  padding: 0.65rem 0.7rem;
+  font-size: 0.95rem;
+}
+
 @media (max-width: 700px) {
   .app-shell {
     margin: 1rem auto;

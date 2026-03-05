@@ -57,9 +57,46 @@ Frontend runs at `http://localhost:5173`.
 
 ## API
 
+### Authentication
+
+#### `POST /api/auth/register`
+
+Create a new account and start a session.
+
+Request body:
+
+```json
+{
+  "username": "player1",
+  "password": "secret123"
+}
+```
+
+#### `POST /api/auth/login`
+
+Login with username/password and start a session.
+
+#### `POST /api/auth/guest`
+
+Start a guest session (no account required).
+
+All auth endpoints return:
+
+```json
+{
+  "token": "session-token",
+  "username": "player1",
+  "guest": false
+}
+```
+
+Use the token in header `X-Auth-Token` for puzzle endpoints.
+
+### Puzzles
+
 ### `GET /api/puzzles/next`
 
-Returns one random puzzle (avoids immediate repeat when possible).
+Returns one random unsolved puzzle for the current user/session.
 
 Sample response shape:
 
@@ -76,6 +113,14 @@ Sample response shape:
   "words": ["GREEN", "COW", "INDEX", "SUNSET", "..."]
 }
 ```
+
+### `POST /api/puzzles/{puzzleId}/complete`
+
+Marks a puzzle as solved for the current user/session so it will not be served again.
+
+### `POST /api/puzzles/progress/reset`
+
+Clears solved history for the current user/session.
 
 ## Build and Test
 
@@ -108,4 +153,4 @@ Requirements for each puzzle:
 ## Notes
 
 - CORS is configured for frontend dev origin `http://localhost:5173`.
-- Puzzle data is currently in-memory (no database yet).
+- Puzzle catalog is in-memory, but user data (username, password hash, solved puzzle IDs) is saved to `backend/data/player-data.json`.

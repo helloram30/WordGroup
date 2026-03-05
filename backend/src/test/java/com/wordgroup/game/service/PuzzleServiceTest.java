@@ -13,7 +13,7 @@ class PuzzleServiceTest {
     void nextPuzzleShouldReturnSixteenUniqueWords() {
         PuzzleService puzzleService = new PuzzleService(new PuzzleCatalog());
 
-        PuzzleResponse response = puzzleService.getNextPuzzle();
+        PuzzleResponse response = puzzleService.getNextPuzzle("test-player", new HashSet<>());
 
         assertEquals(16, response.words().size());
         assertEquals(16, new HashSet<>(response.words()).size());

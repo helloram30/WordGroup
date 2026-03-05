@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { SolvedGroupCard } from './components/SolvedGroupCard';
 import { WordTile } from './components/WordTile';
-import { PuzzleResponse, WordGroup } from './types/game';
+import { AuthResponse, PuzzleResponse, SessionState, WordGroup } from './types/game';
 import './styles/app.css';
 
 const MAX_MISTAKES = 4;
+const API_BASE_URL = 'http://localhost:8080/api';
+const SESSION_STORAGE_KEY = 'wordgroup-session';
 
 function shuffleWords(words: string[]): string[] {
   // Fisher-Yates shuffle to keep the board randomized each round.
@@ -16,15 +18,40 @@ function shuffleWords(words: string[]): string[] {
   return clone;
 }
 
+function readStoredSession(): SessionState | null {
+  const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+  if (!raw) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(raw) as SessionState;
+    if (parsed.token && parsed.username) {
+      return parsed;
+    }
+  } catch {
+    localStorage.removeItem(SESSION_STORAGE_KEY);
+  }
+
+  return null;
+}
+
 export default function App() {
+  const [session, setSession] = useState<SessionState | null>(() => readStoredSession());
+  const [usernameInput, setUsernameInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState('');
+
   const [puzzle, setPuzzle] = useState<PuzzleResponse | null>(null);
   const [visibleWords, setVisibleWords] = useState<string[]>([]);
   const [selectedWords, setSelectedWords] = useState<string[]>([]);
   const [solvedGroups, setSolvedGroups] = useState<WordGroup[]>([]);
   const [mistakes, setMistakes] = useState(0);
   const [message, setMessage] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [hasRecordedSolve, setHasRecordedSolve] = useState(false);
 
   // Solved words are removed from the active board and shown as solved cards.
   const solvedWordSet = useMemo(() => new Set(solvedGroups.flatMap((group) => group.words)), [solvedGroups]);
@@ -38,23 +65,154 @@ export default function App() {
   const gameLost = mistakes >= MAX_MISTAKES;
   const gameOver = gameWon || gameLost;
 
+  function clearSession() {
+    setSession(null);
+    setPuzzle(null);
+    setVisibleWords([]);
+    setSelectedWords([]);
+    setSolvedGroups([]);
+    setMessage('');
+    setError('');
+    localStorage.removeItem(SESSION_STORAGE_KEY);
+  }
+
+  async function callApi(path: string, options: RequestInit = {}): Promise<Response> {
+    const headers = new Headers(options.headers ?? {});
+
+    if (options.body && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+
+    if (session?.token) {
+      headers.set('X-Auth-Token', session.token);
+    }
+
+    const response = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers
+    });
+
+    if (response.status === 401) {
+      clearSession();
+      throw new Error('Session expired. Please sign in again.');
+    }
+
+    return response;
+  }
+
+  async function handleAuthSuccess(result: AuthResponse) {
+    const nextSession: SessionState = {
+      token: result.token,
+      username: result.username,
+      guest: result.guest
+    };
+
+    setSession(nextSession);
+    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextSession));
+    setAuthError('');
+    setUsernameInput('');
+    setPasswordInput('');
+  }
+
+  async function submitAuth(path: '/auth/register' | '/auth/login') {
+    setAuthLoading(true);
+    setAuthError('');
+
+    try {
+      const response = await fetch(`${API_BASE_URL}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: usernameInput, password: passwordInput })
+      });
+
+      if (!response.ok) {
+        const text = await response.text();
+        throw new Error(text || `Authentication failed (${response.status})`);
+      }
+
+      const data: AuthResponse = await response.json();
+      await handleAuthSuccess(data);
+    } catch (requestError) {
+      setAuthError(requestError instanceof Error ? requestError.message : 'Authentication request failed');
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function loginAsGuest() {
+    setAuthLoading(true);
+    setAuthError('');
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/guest`, { method: 'POST' });
+      if (!response.ok) {
+        throw new Error(`Guest login failed (${response.status})`);
+      }
+
+      const data: AuthResponse = await response.json();
+      await handleAuthSuccess(data);
+    } catch (requestError) {
+      setAuthError(requestError instanceof Error ? requestError.message : 'Guest login failed');
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function recordSolvedPuzzle(puzzleId: string) {
+    if (hasRecordedSolve) {
+      return;
+    }
+
+    try {
+      const response = await callApi(`/puzzles/${puzzleId}/complete`, { method: 'POST' });
+      if (!response.ok) {
+        throw new Error(`Could not save solved puzzle (${response.status})`);
+      }
+      setHasRecordedSolve(true);
+    } catch (requestError) {
+      setMessage(requestError instanceof Error ? requestError.message : 'Could not save progress');
+    }
+  }
+
+  async function resetProgress() {
+    try {
+      const response = await callApi('/puzzles/progress/reset', { method: 'POST' });
+      if (!response.ok) {
+        throw new Error(`Could not reset progress (${response.status})`);
+      }
+
+      setMessage('Progress reset. Loading a fresh puzzle...');
+      await loadNextPuzzle();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Could not reset progress');
+    }
+  }
+
   async function loadNextPuzzle() {
+    if (!session) {
+      return;
+    }
+
     setLoading(true);
     setError('');
     setMessage('');
     setMistakes(0);
     setSelectedWords([]);
     setSolvedGroups([]);
+    setHasRecordedSolve(false);
 
     try {
-      const response = await fetch('http://localhost:8080/api/puzzles/next');
+      const response = await callApi('/puzzles/next');
       if (!response.ok) {
-        throw new Error(`Failed to fetch puzzle: ${response.status}`);
+        const text = await response.text();
+        throw new Error(text || `Failed to fetch puzzle: ${response.status}`);
       }
       const data: PuzzleResponse = await response.json();
       setPuzzle(data);
       setVisibleWords(shuffleWords(data.words));
     } catch (fetchError) {
+      setPuzzle(null);
+      setVisibleWords([]);
       setError(fetchError instanceof Error ? fetchError.message : 'Unknown error while loading puzzle');
     } finally {
       setLoading(false);
@@ -62,8 +220,16 @@ export default function App() {
   }
 
   useEffect(() => {
-    void loadNextPuzzle();
-  }, []);
+    if (session) {
+      void loadNextPuzzle();
+    }
+  }, [session]);
+
+  useEffect(() => {
+    if (gameWon && puzzle) {
+      void recordSolvedPuzzle(puzzle.puzzleId);
+    }
+  }, [gameWon, puzzle]);
 
   function toggleWordSelection(word: string) {
     if (gameOver || solvedWordSet.has(word)) {
@@ -158,6 +324,62 @@ export default function App() {
     }
   }
 
+  if (!session) {
+    return (
+      <main className="app-shell auth-shell">
+        <header>
+          <h1>WordGroup</h1>
+          <p className="subtitle">Create an account, sign in, or play as guest.</p>
+        </header>
+
+        <section className="auth-form">
+          <label htmlFor="username">Username</label>
+          <input
+            id="username"
+            value={usernameInput}
+            onChange={(event) => setUsernameInput(event.target.value)}
+            placeholder="Enter username"
+            disabled={authLoading}
+          />
+
+          <label htmlFor="password">Password</label>
+          <input
+            id="password"
+            type="password"
+            value={passwordInput}
+            onChange={(event) => setPasswordInput(event.target.value)}
+            placeholder="Minimum 6 characters"
+            disabled={authLoading}
+          />
+
+          <div className="control-row">
+            <button
+              type="button"
+              className="control-button primary"
+              onClick={() => void submitAuth('/auth/login')}
+              disabled={authLoading}
+            >
+              Login
+            </button>
+            <button
+              type="button"
+              className="control-button"
+              onClick={() => void submitAuth('/auth/register')}
+              disabled={authLoading}
+            >
+              Register
+            </button>
+            <button type="button" className="control-button" onClick={() => void loginAsGuest()} disabled={authLoading}>
+              Play as Guest
+            </button>
+          </div>
+
+          {authError && <p className="status-text error">{authError}</p>}
+        </section>
+      </main>
+    );
+  }
+
   if (loading) {
     return <main className="app-shell">Loading puzzle...</main>;
   }
@@ -166,9 +388,17 @@ export default function App() {
     return (
       <main className="app-shell">
         <p className="status-text error">{error}</p>
-        <button type="button" className="control-button" onClick={() => void loadNextPuzzle()}>
-          Retry
-        </button>
+        <div className="control-row">
+          <button type="button" className="control-button" onClick={() => void loadNextPuzzle()}>
+            Retry
+          </button>
+          <button type="button" className="control-button" onClick={() => void resetProgress()}>
+            Reset Progress
+          </button>
+          <button type="button" className="control-button" onClick={clearSession}>
+            Logout
+          </button>
+        </div>
       </main>
     );
   }
@@ -178,6 +408,7 @@ export default function App() {
       <header>
         <h1>WordGroup</h1>
         <p className="subtitle">Find 4 groups of 4 connected words.</p>
+        <p className="subtitle">Player: {session.username} {session.guest ? '(guest)' : '(account)'}</p>
       </header>
 
       <section className="status-row">
@@ -217,6 +448,12 @@ export default function App() {
         </button>
         <button type="button" className="control-button primary" onClick={() => void loadNextPuzzle()}>
           Next Puzzle
+        </button>
+        <button type="button" className="control-button" onClick={() => void resetProgress()}>
+          Reset Progress
+        </button>
+        <button type="button" className="control-button" onClick={clearSession}>
+          Logout
         </button>
       </section>
 

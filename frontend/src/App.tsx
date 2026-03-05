@@ -1,19 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { SolvedGroupCard } from './components/SolvedGroupCard';
 import { WordTile } from './components/WordTile';
-import { AuthResponse, PuzzleResponse, SessionState, WordGroup } from './types/game';
+import { AuthResponse, GoogleLoginStatus, PuzzleResponse, SessionState, WordGroup } from './types/game';
 import './styles/app.css';
 
 const MAX_MISTAKES = 4;
-const API_BASE_URL = 'http://localhost:8080/api';
+const BACKEND_BASE_URL = 'http://localhost:8080';
+const API_BASE_URL = `${BACKEND_BASE_URL}/api`;
+const GOOGLE_LOGIN_URL = `${BACKEND_BASE_URL}/oauth2/authorization/google`;
 const SESSION_STORAGE_KEY = 'wordgroup-session';
 
 function shuffleWords(words: string[]): string[] {
   // Fisher-Yates shuffle to keep the board randomized each round.
   const clone = [...words];
-  for (let i = clone.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [clone[i], clone[j]] = [clone[j], clone[i]];
+  for (let index = clone.length - 1; index > 0; index -= 1) {
+    const randomIndex = Math.floor(Math.random() * (index + 1));
+    [clone[index], clone[randomIndex]] = [clone[randomIndex], clone[index]];
   }
   return clone;
 }
@@ -42,6 +44,7 @@ export default function App() {
   const [passwordInput, setPasswordInput] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [googleLoginEnabled, setGoogleLoginEnabled] = useState(false);
 
   const [puzzle, setPuzzle] = useState<PuzzleResponse | null>(null);
   const [visibleWords, setVisibleWords] = useState<string[]>([]);
@@ -76,35 +79,12 @@ export default function App() {
     localStorage.removeItem(SESSION_STORAGE_KEY);
   }
 
-  async function callApi(path: string, options: RequestInit = {}): Promise<Response> {
-    const headers = new Headers(options.headers ?? {});
-
-    if (options.body && !headers.has('Content-Type')) {
-      headers.set('Content-Type', 'application/json');
-    }
-
-    if (session?.token) {
-      headers.set('X-Auth-Token', session.token);
-    }
-
-    const response = await fetch(`${API_BASE_URL}${path}`, {
-      ...options,
-      headers
-    });
-
-    if (response.status === 401) {
-      clearSession();
-      throw new Error('Session expired. Please sign in again.');
-    }
-
-    return response;
-  }
-
-  async function handleAuthSuccess(result: AuthResponse) {
+  function handleAuthSuccess(result: AuthResponse): SessionState {
     const nextSession: SessionState = {
       token: result.token,
       username: result.username,
-      guest: result.guest
+      guest: result.guest,
+      guestId: result.guest ? (result.guestId ?? null) : null
     };
 
     setSession(nextSession);
@@ -112,6 +92,64 @@ export default function App() {
     setAuthError('');
     setUsernameInput('');
     setPasswordInput('');
+    return nextSession;
+  }
+
+  async function renewGuestSession(guestId: string): Promise<SessionState | null> {
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/guest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ guestId })
+      });
+
+      if (!response.ok) {
+        return null;
+      }
+
+      const data: AuthResponse = await response.json();
+      return handleAuthSuccess(data);
+    } catch {
+      return null;
+    }
+  }
+
+  async function callApi(
+    path: string,
+    options: RequestInit = {},
+    allowRetry = true,
+    overrideSession: SessionState | null = null
+  ): Promise<Response> {
+    const activeSession = overrideSession ?? session;
+    const headers = new Headers(options.headers ?? {});
+
+    if (options.body && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+
+    if (activeSession?.token) {
+      headers.set('X-Auth-Token', activeSession.token);
+    }
+
+    const response = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers
+    });
+
+    // If backend restarted, guest token can expire; reissue token using persisted guestId.
+    if (response.status === 401 && allowRetry && activeSession?.guest && activeSession.guestId) {
+      const renewedSession = await renewGuestSession(activeSession.guestId);
+      if (renewedSession) {
+        return callApi(path, options, false, renewedSession);
+      }
+    }
+
+    if (response.status === 401) {
+      clearSession();
+      throw new Error('Session expired. Please sign in again.');
+    }
+
+    return response;
   }
 
   async function submitAuth(path: '/auth/register' | '/auth/login') {
@@ -131,7 +169,7 @@ export default function App() {
       }
 
       const data: AuthResponse = await response.json();
-      await handleAuthSuccess(data);
+      handleAuthSuccess(data);
     } catch (requestError) {
       setAuthError(requestError instanceof Error ? requestError.message : 'Authentication request failed');
     } finally {
@@ -144,13 +182,18 @@ export default function App() {
     setAuthError('');
 
     try {
-      const response = await fetch(`${API_BASE_URL}/auth/guest`, { method: 'POST' });
+      const response = await fetch(`${API_BASE_URL}/auth/guest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ guestId: session?.guest ? session.guestId ?? null : null })
+      });
+
       if (!response.ok) {
         throw new Error(`Guest login failed (${response.status})`);
       }
 
       const data: AuthResponse = await response.json();
-      await handleAuthSuccess(data);
+      handleAuthSuccess(data);
     } catch (requestError) {
       setAuthError(requestError instanceof Error ? requestError.message : 'Guest login failed');
     } finally {
@@ -218,6 +261,44 @@ export default function App() {
       setLoading(false);
     }
   }
+
+  useEffect(() => {
+    // OAuth callback from backend sends token details in query params.
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('authToken');
+    const username = params.get('username');
+    const guest = params.get('guest') === 'true';
+    const authErrorFromQuery = params.get('authError');
+
+    if (authErrorFromQuery) {
+      setAuthError('Google sign-in failed. Please try again.');
+    }
+
+    if (token && username) {
+      handleAuthSuccess({ token, username, guest, guestId: null });
+    }
+
+    if (token || authErrorFromQuery) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+  }, []);
+
+  useEffect(() => {
+    async function loadGoogleStatus() {
+      try {
+        const response = await fetch(`${API_BASE_URL}/auth/google/enabled`);
+        if (!response.ok) {
+          return;
+        }
+        const status: GoogleLoginStatus = await response.json();
+        setGoogleLoginEnabled(status.enabled);
+      } catch {
+        setGoogleLoginEnabled(false);
+      }
+    }
+
+    void loadGoogleStatus();
+  }, []);
 
   useEffect(() => {
     if (session) {
@@ -372,6 +453,11 @@ export default function App() {
             <button type="button" className="control-button" onClick={() => void loginAsGuest()} disabled={authLoading}>
               Play as Guest
             </button>
+            {googleLoginEnabled && (
+              <a className="control-link" href={GOOGLE_LOGIN_URL}>
+                Continue with Google
+              </a>
+            )}
           </div>
 
           {authError && <p className="status-text error">{authError}</p>}
@@ -408,7 +494,9 @@ export default function App() {
       <header>
         <h1>WordGroup</h1>
         <p className="subtitle">Find 4 groups of 4 connected words.</p>
-        <p className="subtitle">Player: {session.username} {session.guest ? '(guest)' : '(account)'}</p>
+        <p className="subtitle">
+          Player: {session.username} {session.guest ? '(guest)' : '(account)'}
+        </p>
       </header>
 
       <section className="status-row">

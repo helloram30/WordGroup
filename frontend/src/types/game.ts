@@ -16,10 +16,16 @@ export interface AuthResponse {
   token: string;
   username: string;
   guest: boolean;
+  guestId?: string | null;
+}
+
+export interface GoogleLoginStatus {
+  enabled: boolean;
 }
 
 export interface SessionState {
   token: string;
   username: string;
   guest: boolean;
+  guestId?: string | null;
 }

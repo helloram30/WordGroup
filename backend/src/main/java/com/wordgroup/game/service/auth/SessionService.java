@@ -22,8 +22,7 @@ public class SessionService {
         return token;
     }
 
-    public String createGuestSession() {
-        String guestId = "guest-" + UUID.randomUUID();
+    public String createGuestSession(String guestId) {
         String token = UUID.randomUUID().toString();
         sessions.put(token, new PlayerSession(guestId, guestId, true));
         return token;

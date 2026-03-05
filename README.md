@@ -55,6 +55,15 @@ npm run dev
 
 Frontend runs at `http://localhost:5173`.
 
+3. Optional: enable Google login
+
+Set environment variables before starting backend:
+
+```bash
+export GOOGLE_CLIENT_ID=your-google-client-id
+export GOOGLE_CLIENT_SECRET=your-google-client-secret
+```
+
 ## API
 
 ### Authentication
@@ -78,7 +87,19 @@ Login with username/password and start a session.
 
 #### `POST /api/auth/guest`
 
-Start a guest session (no account required).
+Start a guest session (no account required). Guest progress is persisted to disk.
+
+Optional request body to resume an existing guest identity:
+
+```json
+{
+  "guestId": "guest-uuid"
+}
+```
+
+#### `GET /api/auth/google/enabled`
+
+Returns whether Google OAuth credentials are configured on the backend.
 
 All auth endpoints return:
 
@@ -86,7 +107,8 @@ All auth endpoints return:
 {
   "token": "session-token",
   "username": "player1",
-  "guest": false
+  "guest": false,
+  "guestId": null
 }
 ```
 
@@ -153,4 +175,5 @@ Requirements for each puzzle:
 ## Notes
 
 - CORS is configured for frontend dev origin `http://localhost:5173`.
-- Puzzle catalog is in-memory, but user data (username, password hash, solved puzzle IDs) is saved to `backend/data/player-data.json`.
+- Puzzle catalog is in-memory, but auth/progress data is saved to `backend/data/player-data.json`.
+- Google login can be enabled by setting `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
